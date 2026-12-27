@@ -427,6 +427,7 @@ class ExporterApp(Tk):
 
         self.output_var = StringVar(value=str(Path(__file__).resolve().parent / DEFAULT_OUTPUT_NAME))
         self.ffmpeg_var = StringVar(value=detect_ffmpeg())
+        self.ffmpeg_var.trace_add("write", lambda *_args: self._refresh_ffmpeg_status())
         self.organize_var = BooleanVar(value=True)
         self.skip_incomplete_var = BooleanVar(value=False)
         self.collision_var = StringVar(value="自动加序号")
@@ -437,110 +438,497 @@ class ExporterApp(Tk):
         self.after(100, self._drain_events)
 
     def _build_ui(self) -> None:
+        ui_bg = "#F5F6F7"
+        card_bg = "#FFFFFF"
+        text = "#18191C"
+        muted = "#9499A0"
+        pink = "#FB7299"
+        pink_active = "#FF85A8"
+        border = "#E7E9EC"
+        cyan = "#00AEEC"
+        log_bg = "#20242A"
+
+        self._ui_colors = {
+            "info": (cyan, "#EAF8FF"),
+            "success": ("#22B573", "#EAF9F1"),
+            "warning": ("#C88920", "#FFF6DF"),
+            "danger": ("#D94F6D", "#FFECEF"),
+        }
+        self.configure(bg=ui_bg)
+
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("App.TFrame", background=ui_bg)
+        style.configure("Card.TFrame", background=card_bg)
+        style.configure("Card.TLabel", background=card_bg, foreground=text)
+        style.configure("Muted.Card.TLabel", background=card_bg, foreground=muted)
+        style.configure(
+            "Primary.TButton",
+            background=pink,
+            foreground="#FFFFFF",
+            padding=(18, 9),
+            font=("Microsoft YaHei UI", 10, "bold"),
+            borderwidth=0,
+        )
+        style.map(
+            "Primary.TButton",
+            background=[("active", pink_active), ("pressed", "#E45E84"), ("disabled", "#E5B8C4")],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+        style.configure(
+            "Secondary.TButton",
+            background="#FFFFFF",
+            foreground=text,
+            padding=(12, 8),
+            font=("Microsoft YaHei UI", 10),
+            borderwidth=1,
+        )
+        style.map(
+            "Secondary.TButton",
+            background=[("active", "#FFF0F4"), ("pressed", "#FFE3EB"), ("disabled", "#F3F4F5")],
+            foreground=[("disabled", "#B7BBC2")],
+        )
+        style.configure(
+            "Danger.TButton",
+            background="#FFFFFF",
+            foreground="#D94F6D",
+            padding=(12, 8),
+            font=("Microsoft YaHei UI", 10),
+            borderwidth=1,
+        )
+        style.map(
+            "Danger.TButton",
+            background=[("active", "#FFF0F3"), ("pressed", "#FFE2E8"), ("disabled", "#F3F4F5")],
+            foreground=[("disabled", "#C9AAB1")],
+        )
+        style.configure("Card.TCheckbutton", background=card_bg, foreground=text, padding=(0, 5))
+        style.map("Card.TCheckbutton", background=[("active", card_bg)])
+        style.configure("Path.TEntry", padding=(10, 7), fieldbackground="#FFFFFF")
+        style.configure("Path.TCombobox", padding=(8, 6), fieldbackground="#FFFFFF")
+        style.configure(
+            "Bili.Horizontal.TProgressbar",
+            troughcolor="#FFE1EA",
+            background=pink,
+            bordercolor="#FFE1EA",
+            lightcolor=pink,
+            darkcolor=pink,
+            thickness=10,
+        )
+
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
 
-        main = ttk.Frame(self, padding=12)
-        main.grid(row=0, column=0, sticky="nsew")
-        main.columnconfigure(0, weight=1)
-        main.rowconfigure(1, weight=1)
-        main.rowconfigure(5, weight=1)
+        header = tk.Frame(self, bg=pink, height=122)
+        header.grid(row=0, column=0, sticky="ew")
+        header.grid_propagate(False)
+        header_inner = tk.Frame(header, bg=pink)
+        header_inner.pack(fill="both", expand=True, padx=30, pady=17)
+        header_inner.columnconfigure(1, weight=1)
 
-        source_frame = ttk.LabelFrame(main, text="1. B站缓存文件夹（可重复添加多个）", padding=8)
-        source_frame.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
-        source_frame.columnconfigure(0, weight=1)
-        source_frame.rowconfigure(0, weight=1)
+        logo = tk.Label(
+            header_inner,
+            text="bilibili",
+            bg=pink,
+            fg="#FFFFFF",
+            font=("Arial Rounded MT Bold", 24, "bold"),
+        )
+        logo.grid(row=0, column=0, rowspan=2, sticky="w", padx=(0, 18))
+        tk.Label(
+            header_inner,
+            text="离线缓存导出",
+            bg=pink,
+            fg="#FFFFFF",
+            font=("Microsoft YaHei UI", 19, "bold"),
+        ).grid(row=0, column=1, sticky="sw")
+        tk.Label(
+            header_inner,
+            text="把手机里的 B 站缓存，原样封装成可播放的 MP4",
+            bg=pink,
+            fg="#FFEAF0",
+            font=("Microsoft YaHei UI", 10),
+        ).grid(row=1, column=1, sticky="nw", pady=(2, 0))
+        tk.Label(
+            header_inner,
+            text="无损流复制  ·  本地处理",
+            bg="#FFFFFF",
+            fg=pink,
+            padx=12,
+            pady=6,
+            font=("Microsoft YaHei UI", 9, "bold"),
+        ).grid(row=0, column=2, rowspan=2, sticky="e")
 
-        list_frame = ttk.Frame(source_frame)
+        main = ttk.Frame(self, style="App.TFrame", padding=(24, 18, 24, 16))
+        main.grid(row=1, column=0, sticky="nsew")
+        main.columnconfigure(0, weight=3)
+        main.columnconfigure(1, weight=2)
+        main.rowconfigure(0, weight=1)
+
+        body = ttk.Frame(main, style="App.TFrame")
+        body.grid(row=0, column=0, columnspan=2, sticky="nsew")
+        body.columnconfigure(0, weight=3)
+        body.columnconfigure(1, weight=2)
+        body.rowconfigure(0, weight=1)
+
+        left = ttk.Frame(body, style="App.TFrame")
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        left.columnconfigure(0, weight=1)
+        left.rowconfigure(0, weight=3)
+        left.rowconfigure(1, weight=2)
+        left.rowconfigure(2, weight=1)
+
+        right = ttk.Frame(body, style="App.TFrame")
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(0, weight=1)
+        right.rowconfigure(1, weight=3)
+
+        def make_card(parent: tk.Misc, title: str, subtitle: str) -> tuple[tk.Frame, ttk.Frame]:
+            card = tk.Frame(
+                parent,
+                bg=card_bg,
+                highlightbackground=border,
+                highlightcolor=border,
+                highlightthickness=1,
+                bd=0,
+            )
+            card.columnconfigure(0, weight=1)
+            card.rowconfigure(1, weight=1)
+            heading = tk.Frame(card, bg=card_bg)
+            heading.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 5))
+            heading.columnconfigure(0, weight=1)
+            tk.Label(
+                heading,
+                text=title,
+                bg=card_bg,
+                fg=text,
+                font=("Microsoft YaHei UI", 11, "bold"),
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w")
+            tk.Label(
+                heading,
+                text=subtitle,
+                bg=card_bg,
+                fg=muted,
+                font=("Microsoft YaHei UI", 9),
+                anchor="w",
+            ).grid(row=1, column=0, sticky="w", pady=(3, 0))
+            content = ttk.Frame(card, style="Card.TFrame", padding=(16, 8, 16, 16))
+            content.grid(row=1, column=0, sticky="nsew")
+            content.columnconfigure(0, weight=1)
+            return card, content
+
+        source_card, source_content = make_card(
+            left,
+            "① 选择缓存来源",
+            "可添加单个视频文件夹，也可以选择 download 上级目录",
+        )
+        source_card.grid(row=0, column=0, sticky="nsew", pady=(0, 10))
+        source_content.rowconfigure(0, weight=1)
+
+        list_frame = ttk.Frame(source_content, style="Card.TFrame")
         list_frame.grid(row=0, column=0, sticky="nsew")
         list_frame.columnconfigure(0, weight=1)
         list_frame.rowconfigure(0, weight=1)
-        self.folder_list = tk_list = tk.Listbox(
-            list_frame, selectmode=EXTENDED, height=5, exportselection=False
+        self.folder_list = tk.Listbox(
+            list_frame,
+            selectmode=EXTENDED,
+            height=7,
+            exportselection=False,
+            bg="#F8F9FA",
+            fg=text,
+            selectbackground="#FFE1EA",
+            selectforeground=text,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=border,
+            highlightcolor=pink,
+            activestyle="none",
+            font=("Microsoft YaHei UI", 9),
         )
-        tk_list.grid(row=0, column=0, sticky="nsew")
-        folder_scroll = ttk.Scrollbar(list_frame, orient="vertical", command=tk_list.yview)
-        folder_scroll.grid(row=0, column=1, sticky="ns")
-        tk_list.configure(yscrollcommand=folder_scroll.set)
+        self.folder_list.grid(row=0, column=0, sticky="nsew")
+        folder_scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.folder_list.yview)
+        folder_scroll.grid(row=0, column=1, sticky="ns", padx=(6, 0))
+        self.folder_list.configure(yscrollcommand=folder_scroll.set)
 
-        source_buttons = ttk.Frame(source_frame)
-        source_buttons.grid(row=1, column=0, sticky="w", pady=(8, 0))
-        self.add_button = ttk.Button(source_buttons, text="添加缓存文件夹", command=self.add_folder)
+        source_footer = ttk.Frame(source_content, style="Card.TFrame")
+        source_footer.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        source_footer.columnconfigure(0, weight=1)
+        self.source_count_var = StringVar(value="还没有添加缓存文件夹")
+        ttk.Label(
+            source_footer,
+            textvariable=self.source_count_var,
+            style="Muted.Card.TLabel",
+        ).grid(row=0, column=0, sticky="w")
+        source_buttons = ttk.Frame(source_footer, style="Card.TFrame")
+        source_buttons.grid(row=0, column=1, sticky="e")
+        self.add_button = ttk.Button(
+            source_buttons,
+            text="＋ 添加文件夹",
+            command=self.add_folder,
+            style="Primary.TButton",
+        )
         self.add_button.grid(row=0, column=0, padx=(0, 6))
-        self.remove_button = ttk.Button(source_buttons, text="移除选中", command=self.remove_selected)
+        self.remove_button = ttk.Button(
+            source_buttons,
+            text="移除选中",
+            command=self.remove_selected,
+            style="Secondary.TButton",
+        )
         self.remove_button.grid(row=0, column=1, padx=(0, 6))
-        self.clear_button = ttk.Button(source_buttons, text="清空列表", command=self.clear_folders)
+        self.clear_button = ttk.Button(
+            source_buttons,
+            text="清空",
+            command=self.clear_folders,
+            style="Secondary.TButton",
+        )
         self.clear_button.grid(row=0, column=2)
 
-        output_frame = ttk.LabelFrame(main, text="2. 导出设置", padding=8)
-        output_frame.grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        output_frame.columnconfigure(1, weight=1)
-
-        ttk.Label(output_frame, text="导出到").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=3)
-        self.output_entry = ttk.Entry(output_frame, textvariable=self.output_var)
-        self.output_entry.grid(row=0, column=1, sticky="ew", pady=3)
-        self.output_button = ttk.Button(output_frame, text="选择目录", command=self.choose_output)
-        self.output_button.grid(row=0, column=2, padx=(8, 0), pady=3)
-
-        ttk.Label(output_frame, text="FFmpeg").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=3)
-        self.ffmpeg_entry = ttk.Entry(output_frame, textvariable=self.ffmpeg_var)
-        self.ffmpeg_entry.grid(row=1, column=1, sticky="ew", pady=3)
-        self.ffmpeg_button = ttk.Button(output_frame, text="选择 ffmpeg.exe", command=self.choose_ffmpeg)
-        self.ffmpeg_button.grid(row=1, column=2, padx=(8, 0), pady=3)
-
-        options = ttk.Frame(output_frame)
-        options.grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        self.organize_check = ttk.Checkbutton(options, text="按 UP 主建立文件夹", variable=self.organize_var)
-        self.organize_check.grid(row=0, column=0, padx=(0, 18))
-        self.skip_check = ttk.Checkbutton(
-            options,
-            text="跳过 entry.json 标记为未完成的缓存",
-            variable=self.skip_incomplete_var,
+        output_card, output_content = make_card(
+            left,
+            "② 设置导出位置",
+            "输出到电脑硬盘，源缓存保持不变",
         )
-        self.skip_check.grid(row=0, column=1, padx=(0, 18))
-        ttk.Label(options, text="同名文件").grid(row=0, column=2, padx=(0, 5))
+        output_card.grid(row=1, column=0, sticky="nsew", pady=(0, 10))
+        output_content.columnconfigure(1, weight=1)
+
+        ttk.Label(output_content, text="导出目录", style="Card.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 10), pady=(2, 8)
+        )
+        self.output_entry = ttk.Entry(
+            output_content,
+            textvariable=self.output_var,
+            style="Path.TEntry",
+        )
+        self.output_entry.grid(row=0, column=1, sticky="ew", pady=(0, 8))
+        self.output_button = ttk.Button(
+            output_content,
+            text="选择目录",
+            command=self.choose_output,
+            style="Secondary.TButton",
+        )
+        self.output_button.grid(row=0, column=2, padx=(8, 0), pady=(0, 8))
+
+        ttk.Label(output_content, text="FFmpeg", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", padx=(0, 10), pady=(2, 2)
+        )
+        self.ffmpeg_entry = ttk.Entry(
+            output_content,
+            textvariable=self.ffmpeg_var,
+            style="Path.TEntry",
+        )
+        self.ffmpeg_entry.grid(row=1, column=1, sticky="ew")
+        self.ffmpeg_button = ttk.Button(
+            output_content,
+            text="选择程序",
+            command=self.choose_ffmpeg,
+            style="Secondary.TButton",
+        )
+        self.ffmpeg_button.grid(row=1, column=2, padx=(8, 0))
+        self.ffmpeg_status_var = StringVar()
+        self.ffmpeg_status_label = tk.Label(
+            output_content,
+            textvariable=self.ffmpeg_status_var,
+            bg=card_bg,
+            fg="#22B573" if self.ffmpeg_var.get() else "#D94F6D",
+            font=("Microsoft YaHei UI", 9),
+            anchor="w",
+        )
+        self.ffmpeg_status_label.grid(row=2, column=1, columnspan=2, sticky="w", pady=(4, 0))
+        self._refresh_ffmpeg_status()
+
+        options_card, options_content = make_card(
+            left,
+            "③ 导出规则",
+            "按你的习惯整理文件名和目录",
+        )
+        options_card.grid(row=2, column=0, sticky="nsew")
+        options_content.columnconfigure(0, weight=1)
+        options_content.columnconfigure(1, weight=1)
+        self.organize_check = ttk.Checkbutton(
+            options_content,
+            text="按 UP 主建立文件夹",
+            variable=self.organize_var,
+            style="Card.TCheckbutton",
+        )
+        self.organize_check.grid(row=0, column=0, sticky="w")
+        self.skip_check = ttk.Checkbutton(
+            options_content,
+            text="跳过未完成缓存",
+            variable=self.skip_incomplete_var,
+            style="Card.TCheckbutton",
+        )
+        self.skip_check.grid(row=0, column=1, sticky="w")
+        ttk.Label(options_content, text="同名文件", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(6, 0)
+        )
         self.collision_combo = ttk.Combobox(
-            options,
+            options_content,
             textvariable=self.collision_var,
             values=("自动加序号", "覆盖", "跳过"),
             state="readonly",
-            width=10,
+            width=12,
+            style="Path.TCombobox",
         )
-        self.collision_combo.grid(row=0, column=3)
+        self.collision_combo.grid(row=1, column=1, sticky="w", pady=(6, 0))
 
-        action_frame = ttk.Frame(main)
-        action_frame.grid(row=3, column=0, sticky="ew", pady=(0, 8))
-        action_frame.columnconfigure(1, weight=1)
-        self.start_button = ttk.Button(action_frame, text="开始导出", command=self.start_export)
-        self.start_button.grid(row=0, column=0, padx=(0, 10))
-        self.stop_button = ttk.Button(action_frame, text="停止", command=self.stop_export, state=DISABLED)
-        self.stop_button.grid(row=0, column=1, sticky="w")
-        self.progress = ttk.Progressbar(action_frame, variable=self.progress_value, maximum=100)
-        self.progress.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
-        ttk.Label(action_frame, textvariable=self.progress_var).grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(3, 0)
+        status_card, status_content = make_card(
+            right,
+            "导出状态",
+            "实时查看扫描和合并进度",
         )
+        status_card.grid(row=0, column=0, sticky="nsew", pady=(0, 10))
+        status_content.columnconfigure(0, weight=1)
+        self.status_badge = tk.Label(
+            status_content,
+            text="准备就绪",
+            bg="#EAF8FF",
+            fg=cyan,
+            padx=10,
+            pady=5,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            anchor="w",
+        )
+        self.status_badge.grid(row=0, column=0, sticky="w", pady=(2, 13))
+        self.progress = ttk.Progressbar(
+            status_content,
+            variable=self.progress_value,
+            maximum=100,
+            style="Bili.Horizontal.TProgressbar",
+        )
+        self.progress.grid(row=1, column=0, sticky="ew")
+        self.progress_var.set("选择缓存文件夹后开始")
+        ttk.Label(
+            status_content,
+            textvariable=self.progress_var,
+            style="Card.TLabel",
+            font=("Microsoft YaHei UI", 10, "bold"),
+        ).grid(row=2, column=0, sticky="w", pady=(12, 2))
+        self.progress_detail_var = StringVar(value="等待添加缓存文件夹")
+        ttk.Label(
+            status_content,
+            textvariable=self.progress_detail_var,
+            style="Muted.Card.TLabel",
+        ).grid(row=3, column=0, sticky="w")
+        self.stats_var = StringVar(value="成功 0  ·  跳过 0  ·  失败 0")
+        ttk.Label(
+            status_content,
+            textvariable=self.stats_var,
+            style="Muted.Card.TLabel",
+        ).grid(row=4, column=0, sticky="w", pady=(10, 0))
+        ttk.Label(
+            status_content,
+            text="原始缓存不会被删除，导出过程可以随时停止",
+            style="Muted.Card.TLabel",
+            wraplength=310,
+        ).grid(row=5, column=0, sticky="w", pady=(12, 0))
 
-        log_frame = ttk.LabelFrame(main, text="运行日志", padding=6)
-        log_frame.grid(row=5, column=0, sticky="nsew")
-        log_frame.columnconfigure(0, weight=1)
-        log_frame.rowconfigure(0, weight=1)
-        self.log_text = ScrolledText(log_frame, height=12, wrap="word", state=DISABLED)
-        self.log_text.grid(row=0, column=0, sticky="nsew")
+        log_card, log_content = make_card(
+            right,
+            "运行日志",
+            "扫描、合并和错误信息会显示在这里",
+        )
+        log_card.grid(row=1, column=0, sticky="nsew")
+        log_content.rowconfigure(1, weight=1)
+        log_toolbar = ttk.Frame(log_content, style="Card.TFrame")
+        log_toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        log_toolbar.columnconfigure(0, weight=1)
+        self.clear_log_button = ttk.Button(
+            log_toolbar,
+            text="清空日志",
+            command=self.clear_log,
+            style="Secondary.TButton",
+        )
+        self.clear_log_button.grid(row=0, column=1, sticky="e")
+        self.log_text = ScrolledText(
+            log_content,
+            height=10,
+            wrap="word",
+            state=DISABLED,
+            bg=log_bg,
+            fg="#E9EDF1",
+            insertbackground=pink,
+            selectbackground="#454B54",
+            relief="flat",
+            bd=0,
+            padx=10,
+            pady=10,
+            font=("Cascadia Mono", 9),
+        )
+        self.log_text.grid(row=1, column=0, sticky="nsew")
 
-        note = (
-            "说明：导出使用 FFmpeg 直接复制音视频流，不重新编码。"
-            "没有 audio.m4s 的缓存会导出为仅视频 MP4。原始缓存不会被删除。"
+        action_bar = tk.Frame(main, bg=ui_bg)
+        action_bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        action_bar.columnconfigure(0, weight=1)
+        tk.Label(
+            action_bar,
+            text="●  音视频流复制，不重新编码",
+            bg=ui_bg,
+            fg="#6B7078",
+            font=("Microsoft YaHei UI", 9),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        action_buttons = ttk.Frame(action_bar, style="App.TFrame")
+        action_buttons.grid(row=0, column=1, sticky="e")
+        self.stop_button = ttk.Button(
+            action_buttons,
+            text="停止",
+            command=self.stop_export,
+            state=DISABLED,
+            style="Danger.TButton",
         )
-        ttk.Label(main, text=note, foreground="#555555", wraplength=900).grid(
-            row=6, column=0, sticky="w", pady=(8, 0)
+        self.stop_button.grid(row=0, column=0, padx=(0, 8))
+        self.start_button = ttk.Button(
+            action_buttons,
+            text="开始导出  →",
+            command=self.start_export,
+            style="Primary.TButton",
         )
+        self.start_button.grid(row=0, column=1)
+
+        self.bind("<Control-o>", lambda _event: self.add_folder())
+        self.bind("<Control-Return>", lambda _event: self.start_export())
+        self.bind("<Escape>", lambda _event: self.stop_export())
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def _refresh_ffmpeg_status(self) -> None:
+        if not hasattr(self, "ffmpeg_status_label"):
+            return
+        if self.ffmpeg_var.get().strip() and Path(self.ffmpeg_var.get().strip().strip('"')).is_file():
+            self.ffmpeg_status_var.set("● 已找到 FFmpeg，可以直接导出")
+            self.ffmpeg_status_label.configure(fg="#22B573")
+        else:
+            self.ffmpeg_status_var.set("● 尚未找到 FFmpeg，请选择 ffmpeg.exe")
+            self.ffmpeg_status_label.configure(fg="#D94F6D")
+
+    def _update_folder_count(self) -> None:
+        count = len(self.selected_folders)
+        if count == 0:
+            self.source_count_var.set("还没有添加缓存文件夹")
+        elif count == 1:
+            self.source_count_var.set("已添加 1 个缓存文件夹")
+        else:
+            self.source_count_var.set(f"已添加 {count} 个缓存文件夹")
+
+    def _set_status_badge(self, text: str, tone: str = "info") -> None:
+        if not hasattr(self, "status_badge"):
+            return
+        foreground, background = self._ui_colors.get(tone, self._ui_colors["info"])
+        self.status_badge.configure(text=text, fg=foreground, bg=background)
 
     def append_log(self, text: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.log_text.configure(state=NORMAL)
         self.log_text.insert(END, f"[{timestamp}] {text}\n")
         self.log_text.see(END)
+        self.log_text.configure(state=DISABLED)
+
+    def clear_log(self) -> None:
+        self.log_text.configure(state=NORMAL)
+        self.log_text.delete("1.0", END)
         self.log_text.configure(state=DISABLED)
 
     def add_folder(self) -> None:
@@ -553,6 +941,7 @@ class ExporterApp(Tk):
             return
         self.selected_folders.append(path)
         self.folder_list.insert(END, str(path))
+        self._update_folder_count()
         self.append_log(f"已添加：{path}")
 
     def remove_selected(self) -> None:
@@ -560,10 +949,12 @@ class ExporterApp(Tk):
         for index in reversed(indexes):
             self.folder_list.delete(index)
             del self.selected_folders[index]
+        self._update_folder_count()
 
     def clear_folders(self) -> None:
         self.folder_list.delete(0, END)
         self.selected_folders.clear()
+        self._update_folder_count()
 
     def choose_output(self) -> None:
         folder = filedialog.askdirectory(title="选择导出目录")
@@ -577,10 +968,12 @@ class ExporterApp(Tk):
         )
         if path:
             self.ffmpeg_var.set(path)
+            self._refresh_ffmpeg_status()
 
     def set_controls(self, enabled: bool) -> None:
         state = NORMAL if enabled else DISABLED
         for widget in (
+            self.folder_list,
             self.add_button,
             self.remove_button,
             self.clear_button,
@@ -590,9 +983,9 @@ class ExporterApp(Tk):
             self.ffmpeg_button,
             self.organize_check,
             self.skip_check,
-            self.collision_combo,
         ):
             widget.configure(state=state)
+        self.collision_combo.configure(state="readonly" if enabled else DISABLED)
         self.start_button.configure(state=state)
         self.stop_button.configure(state=DISABLED if enabled else NORMAL)
 
@@ -624,6 +1017,9 @@ class ExporterApp(Tk):
         self.stop_event.clear()
         self.progress_value.set(0)
         self.progress_var.set("正在扫描缓存文件夹……")
+        self.progress_detail_var.set("请稍候")
+        self.stats_var.set("处理中……")
+        self._set_status_badge("正在扫描", "info")
         self.append_log("开始扫描。原始缓存不会被删除。")
         self.set_controls(False)
         args = (
@@ -640,8 +1036,11 @@ class ExporterApp(Tk):
     def stop_export(self) -> None:
         if self.running:
             self.stop_event.set()
+            self._set_status_badge("正在停止", "warning")
+            self.progress_var.set("当前文件完成后停止")
             self.append_log("已请求停止，将在当前文件处理完后停止。")
             self.stop_button.configure(state=DISABLED)
+
 
     def worker(
         self,
@@ -755,7 +1154,9 @@ class ExporterApp(Tk):
                     self.append_log(str(payload))
                 elif kind == "total":
                     self.progress_value.set(0)
-                    self.progress_var.set(f"共 {payload} 个缓存，准备导出")
+                    self.progress_var.set(f"发现 {payload} 个缓存，准备导出")
+                    self.progress_detail_var.set(f"0 / {payload}")
+                    self._set_status_badge("处理中", "info")
                 elif kind == "progress":
                     percent, total, text = payload
                     if isinstance(percent, int) and percent <= total:
@@ -763,9 +1164,14 @@ class ExporterApp(Tk):
                     else:
                         percent_value = float(percent)
                     self.progress_value.set(percent_value)
-                    self.progress_var.set(str(text))
+                    self.progress_var.set("正在处理")
+                    self.progress_detail_var.set(str(text))
                 elif kind == "fatal":
                     self.append_log("错误：" + str(payload))
+                    self.progress_var.set("处理失败")
+                    self.progress_detail_var.set("请查看运行日志")
+                    self.stats_var.set("没有成功导出的文件")
+                    self._set_status_badge("失败", "danger")
                     messagebox.showerror(APP_TITLE, str(payload))
                 elif kind == "done":
                     result = payload
@@ -773,12 +1179,23 @@ class ExporterApp(Tk):
                     self.set_controls(True)
                     if result.get("fatal"):
                         self.progress_var.set("处理失败")
+                        self.progress_detail_var.set("请查看运行日志")
+                        self.stats_var.set("导出未完成")
+                        self._set_status_badge("失败", "danger")
                         continue
+                    self.stats_var.set(
+                        f"成功 {result['exported']}  ·  跳过 {result['skipped']}  ·  失败 {result['failed']}"
+                    )
+                    self.progress_detail_var.set(
+                        f"共 {result['exported'] + result['skipped'] + result['failed']} 个缓存已处理"
+                    )
                     if result["stopped"]:
                         self.progress_var.set("已停止")
+                        self._set_status_badge("已停止", "warning")
                     else:
                         self.progress_value.set(100)
                         self.progress_var.set("处理完成")
+                        self._set_status_badge("完成", "success")
                     summary = (
                         f"导出完成\n\n"
                         f"成功：{result['exported']}\n"

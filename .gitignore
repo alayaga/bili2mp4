@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+导出结果/
+导出工具.log
+*.m4s
+*.mp4
+*.zip

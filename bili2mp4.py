@@ -416,8 +416,8 @@ class ExporterApp(Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title(APP_TITLE)
-        self.geometry("960x700")
-        self.minsize(780, 560)
+        self.geometry("1120x760")
+        self.minsize(960, 650)
 
         self.selected_folders: list[Path] = []
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -521,11 +521,11 @@ class ExporterApp(Tk):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
 
-        header = tk.Frame(self, bg=pink, height=122)
+        header = tk.Frame(self, bg=pink, height=100)
         header.grid(row=0, column=0, sticky="ew")
         header.grid_propagate(False)
         header_inner = tk.Frame(header, bg=pink)
-        header_inner.pack(fill="both", expand=True, padx=30, pady=17)
+        header_inner.pack(fill="both", expand=True, padx=26, pady=11)
         header_inner.columnconfigure(1, weight=1)
 
         logo = tk.Label(
@@ -560,7 +560,7 @@ class ExporterApp(Tk):
             font=("Microsoft YaHei UI", 9, "bold"),
         ).grid(row=0, column=2, rowspan=2, sticky="e")
 
-        main = ttk.Frame(self, style="App.TFrame", padding=(24, 18, 24, 16))
+        main = ttk.Frame(self, style="App.TFrame", padding=(20, 13, 20, 11))
         main.grid(row=1, column=0, sticky="nsew")
         main.columnconfigure(0, weight=3)
         main.columnconfigure(1, weight=2)
@@ -597,7 +597,7 @@ class ExporterApp(Tk):
             card.columnconfigure(0, weight=1)
             card.rowconfigure(1, weight=1)
             heading = tk.Frame(card, bg=card_bg)
-            heading.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 5))
+            heading.grid(row=0, column=0, sticky="ew", padx=14, pady=(10, 3))
             heading.columnconfigure(0, weight=1)
             tk.Label(
                 heading,
@@ -615,7 +615,7 @@ class ExporterApp(Tk):
                 font=("Microsoft YaHei UI", 9),
                 anchor="w",
             ).grid(row=1, column=0, sticky="w", pady=(3, 0))
-            content = ttk.Frame(card, style="Card.TFrame", padding=(16, 8, 16, 16))
+            content = ttk.Frame(card, style="Card.TFrame", padding=(14, 5, 14, 11))
             content.grid(row=1, column=0, sticky="nsew")
             content.columnconfigure(0, weight=1)
             return card, content
@@ -635,7 +635,7 @@ class ExporterApp(Tk):
         self.folder_list = tk.Listbox(
             list_frame,
             selectmode=EXTENDED,
-            height=7,
+            height=4,
             exportselection=False,
             bg="#F8F9FA",
             fg=text,
@@ -746,8 +746,8 @@ class ExporterApp(Tk):
             "按你的习惯整理文件名和目录",
         )
         options_card.grid(row=2, column=0, sticky="nsew")
-        options_content.columnconfigure(0, weight=1)
-        options_content.columnconfigure(1, weight=1)
+        options_content.columnconfigure(0, weight=0)
+        options_content.columnconfigure(1, weight=0)
         self.organize_check = ttk.Checkbutton(
             options_content,
             text="按 UP 主建立文件夹",
@@ -761,9 +761,9 @@ class ExporterApp(Tk):
             variable=self.skip_incomplete_var,
             style="Card.TCheckbutton",
         )
-        self.skip_check.grid(row=0, column=1, sticky="w")
+        self.skip_check.grid(row=0, column=1, sticky="w", padx=(14, 0))
         ttk.Label(options_content, text="同名文件", style="Card.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(6, 0)
+            row=0, column=2, sticky="w", padx=(18, 5)
         )
         self.collision_combo = ttk.Combobox(
             options_content,
@@ -773,7 +773,7 @@ class ExporterApp(Tk):
             width=12,
             style="Path.TCombobox",
         )
-        self.collision_combo.grid(row=1, column=1, sticky="w", pady=(6, 0))
+        self.collision_combo.grid(row=0, column=3, sticky="w")
 
         status_card, status_content = make_card(
             right,
@@ -788,7 +788,7 @@ class ExporterApp(Tk):
             bg="#EAF8FF",
             fg=cyan,
             padx=10,
-            pady=5,
+            pady=3,
             font=("Microsoft YaHei UI", 9, "bold"),
             anchor="w",
         )
@@ -845,7 +845,8 @@ class ExporterApp(Tk):
         self.clear_log_button.grid(row=0, column=1, sticky="e")
         self.log_text = ScrolledText(
             log_content,
-            height=10,
+            width=42,
+            height=7,
             wrap="word",
             state=DISABLED,
             bg=log_bg,
